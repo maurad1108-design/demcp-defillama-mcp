@@ -122,4 +122,4 @@ async def make_request(url: str) -> dict[str, Any] | None:
 
 
 if __name__ == "__main__":
-    mcp.run(transport='sse')
+    mcp = FastMCP("DefiLlama", host="0.0.0.0", port=8080)
