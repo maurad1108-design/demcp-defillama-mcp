@@ -141,6 +141,9 @@ async def make_request(url: str) -> dict[str, Any] | None:
             print(f"Error making request to {url}: {str(e)}")
             return None
 
-
+# Compatibilite entre versions de la librairie mcp
+if not hasattr(mcp, "streamable_http_app") and hasattr(mcp, "sse_app"):
+    mcp.streamable_http_app = mcp.sse_app
+    
 if __name__ == "__main__":
     mcp = FastMCP("DefiLlama", host="0.0.0.0", port=8080)
