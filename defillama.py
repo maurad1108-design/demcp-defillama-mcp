@@ -144,6 +144,84 @@ async def make_request(url: str) -> dict[str, Any] | None:
 # Compatibilite entre versions de la librairie mcp
 if not hasattr(mcp, "streamable_http_app") and hasattr(mcp, "sse_app"):
     mcp.streamable_http_app = mcp.sse_app
+@mcp.tool()
+async def get_fees(protocol: str = "hyperliquid") -> str:
+    """Revenus d'un protocole : frais, revenus, part protocole (24h, 7j, 30j, 1 an). protocol = slug (ex: hyperliquid)."""
+    data = await make_request(f"https://api.llama.fi/summary/fees/{protocol}")
+    keys = ["total24h", "total7d", "total30d", "total1y", "fees24h", "fees30d",
+            "revenue24h", "revenue30d", "protocolRevenue24h", "protocolRevenue30d",
+            "total24hChange", "total30dChange"]
+    return json.dumps({k: data.get(k) for k in keys if data.get(k) is not None})
+
+@mcp.tool()
+async def get_fees_overview(limit: int = 20) -> str:
+    """Classement des protocoles par revenus (frais 24h/30j). limit = nombre de protocoles retournés."""
+    data = await make_request("https://api.llama.fi/overview/fees?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true&dataType=totalfees")
+    rows = []
+    for p in data.get("protocols", [])[:limit]:
+        rows.append({"name": p.get("name"), "total24h": p.get("total24h"),
+                     "total30d": p.get("total30d"),
+                     "change1d": p.get("change1d"), "change30d": p.get("change30d")})
+    return json.dumps(rows)
+
+@mcp.tool()
+async def get_emissions(protocol: str = "hyperliquid") -> str:
+    """Deblocages de tokens d'un protocole : montants et dates a venir. protocol = slug."""
+    try:
+        data = await make_request(f"https://api.llama.fi/emissions/{protocol}")
+    except Exception:
+        data = await make_request(f"https://api.llama.fi/emission/{protocol}")
+    rows = []
+    for item in data.get("emissions", []) if isinstance(data, dict) else data:
+        if isinstance(item, dict):
+            rows.append({k: item.get(k) for k in ["datetime", "token", "unlockedSupply", "lockedSupply", "amount", "symbol"] if item.get(k) is not None})
+    return json.dumps(rows[-50:])
+
+@mcp.tool()
+async def get_stablecoins() -> str:
+    """Liste des stablecoins : symbole, circulation, ancrage, mecanisme."""
+    data = await make_request("https://stablecoins.llama.fi/stablecoins?includePrices=false")
+    rows = []
+    for s in data.get("peggedAssets", []):
+        rows.append({"symbol": s.get("symbol"), "name": s.get("name"),
+                     "circulating": s.get("circulating"), "pegType": s.get("pegType"),
+                     "pegMechanism": s.get("pegMechanism")})
+    return json.dumps(rows[:50])
+
+@mcp.tool()
+async def get_stablecoin_chains() -> str:
+    """Repartition des stablecoins par chaine : circulation en USD."""
+    data = await make_request("https://stablecoins.llama.fi/stablecoinchains")
+    rows = [{"chain": c.get("name"), "totalCirculatingUSD": c.get("totalCirculatingUSD"),
+             "totalCirculatingUSDChange30d": c.get("totalCirculatingUSDChange30d")} for c in data]
+    return json.dumps(rows)
+
+@mcp.tool()
+async def get_chain_tvl_current() -> str:
+    """Classement instantane des chaines par TVL actuelle."""
+    data = await make_request("https://api.llama.fi/v2/chains")
+    rows = [{"chain": c.get("name"), "tvl": c.get("tvl"),
+             "tokenSymbol": c.get("tokenSymbol")} for c in data]
+    return json.dumps(rows[:30])
+
+@mcp.tool()
+async def get_options() -> str:
+    """Options crypto par protocole : open interest et volumes."""
+    data = await make_request("https://api.llama.fi/overview/options")
+    rows = []
+    for p in data.get("protocols", []):
+        rows.append({"name": p.get("name"), "total24h": p.get("total24h"),
+                     "notional24h": p.get("notional24h"), "openInterest": p.get("openInterest")})
+    return json.dumps(rows)
+
+@mcp.tool()
+async def get_holders(chain: str = "solana") -> str:
+    """Principaux detenteurs d'une chaine (top adresses)."""
+    data = await make_request(f"https://api.llama.fi/holders?chains={chain}")
+    rows = []
+    for h in data[:20] if isinstance(data, list) else data.get("holders", [])[:20]:
+        rows.append({k: h.get(k) for k in ["address", "balance", "label"] if h.get(k) is not None})
+    return json.dumps(rows)
     
 if __name__ == "__main__":
     mcp = FastMCP("DefiLlama", host="0.0.0.0", port=8080)
