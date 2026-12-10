@@ -74,16 +74,37 @@ async def get_token_prices(token: str) -> dict[Any, Any]:
     return data
 
 @mcp.tool(
-    description="Retrieve a list of all liquidity pools from DeFi Llama, limited to the first 30 results"
+    description="Retrieve DeFi pools with yields (APR/APY), filterable by protocol, chain or token symbol, sorted by TVL"
 )
-async def get_pools() -> dict[str, Any]:
-    """Get all pools from defillama.
+async def get_pools(protocol: str = "", chain: str = "", symbol: str = "", limit: int = 20) -> list[dict[str, Any]]:
+    """Get pools with yields from defillama, with optional filters.
+
+    Args:
+        protocol: protocol name (partial match), e.g. "hyperliquid"
+        chain: chain name, e.g. "solana"
+        symbol: token symbol, e.g. "SOL"
+        limit: max number of results (default 20)
+
+    Example:
+        - protocol="hyperliquid" - Returns Hyperliquid pools sorted by TVL
+        - symbol="SOL" - Returns all pools where SOL is the main token
     """
     url = f"{YIELDS_API_BASE}/pools"
     data = await make_request(url)
-    if isinstance(data, dict) and 'data' in data:
-        return data['data'][:30]
-    return data[:30]
+    if data is None:
+        return []
+    pools = data.get("data", []) if isinstance(data, dict) else data
+
+    p, c, s = protocol.lower(), chain.lower(), symbol.upper()
+    pools = [x for x in pools
+             if (not p or p in str(x.get("project", "")).lower())
+             and (not c or c == str(x.get("chain", "")).lower())
+             and (not s or s == str(x.get("symbol", "")).upper())]
+    pools.sort(key=lambda x: x.get("tvlUsd") or 0, reverse=True)
+
+    keys = ("project", "chain", "symbol", "tvlUsd", "apy", "apyMean30d",
+            "apyBase", "apyReward", "ilRisk", "exposure", "stablecoin")
+    return [{k: x.get(k) for k in keys} for x in pools[:max(1, min(limit, 50))]]
 
 
 @mcp.tool(
