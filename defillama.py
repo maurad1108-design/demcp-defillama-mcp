@@ -148,6 +148,8 @@ if not hasattr(mcp, "streamable_http_app") and hasattr(mcp, "sse_app"):
 async def get_fees(protocol: str = "hyperliquid") -> str:
     """Revenus d'un protocole : frais, revenus, part protocole (24h, 7j, 30j, 1 an). protocol = slug (ex: hyperliquid)."""
     data = await make_request(f"https://api.llama.fi/summary/fees/{protocol}")
+        if data is None:
+        data = await make_request("https://api.llama.fi/overview/fees?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true&dataType=totalfees")
     keys = ["total24h", "total7d", "total30d", "total1y", "fees24h", "fees30d",
             "revenue24h", "revenue30d", "protocolRevenue24h", "protocolRevenue30d",
             "total24hChange", "total30dChange"]
