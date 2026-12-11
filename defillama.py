@@ -157,6 +157,8 @@ async def get_fees(protocol: str = "hyperliquid") -> str:
 async def get_fees_overview(limit: int = 20) -> str:
     """Classement des protocoles par revenus (frais 24h/30j). limit = nombre de protocoles retournés."""
     data = await make_request("https://api.llama.fi/overview/fees?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true&dataType=totalfees")
+    if data is None or not isinstance(data, dict):
+        return json.dumps({"error": "API fees_overview indisponible, reessayer plus tard"})
     rows = []
     for p in data.get("protocols", [])[:limit]:
         rows.append({"name": p.get("name"), "total24h": p.get("total24h"),
@@ -167,12 +169,14 @@ async def get_fees_overview(limit: int = 20) -> str:
 @mcp.tool()
 async def get_emissions(protocol: str = "hyperliquid") -> str:
     """Deblocages de tokens d'un protocole : montants et dates a venir. protocol = slug."""
-    try:
-        data = await make_request(f"https://api.llama.fi/emissions/{protocol}")
-    except Exception:
+    data = await make_request(f"https://api.llama.fi/emissions/{protocol}")
+    if data is None:
         data = await make_request(f"https://api.llama.fi/emission/{protocol}")
+    if data is None:
+        return json.dumps({"error": f"emissions indisponibles pour {protocol}"})
+    items = data.get("emissions", []) if isinstance(data, dict) else data
     rows = []
-    for item in data.get("emissions", []) if isinstance(data, dict) else data:
+    for item in items or []:
         if isinstance(item, dict):
             rows.append({k: item.get(k) for k in ["datetime", "token", "unlockedSupply", "lockedSupply", "amount", "symbol"] if item.get(k) is not None})
     return json.dumps(rows[-50:])
