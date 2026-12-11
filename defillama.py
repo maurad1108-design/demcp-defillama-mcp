@@ -222,8 +222,11 @@ async def get_options() -> str:
 async def get_holders(chain: str = "solana") -> str:
     """Principaux detenteurs d'une chaine (top adresses)."""
     data = await make_request(f"https://api.llama.fi/holders?chains={chain}")
+    if data is None:
+        return json.dumps({"error": f"holders indisponible pour {chain}"})
+    items = data if isinstance(data, list) else data.get("holders", [])
     rows = []
-    for h in data[:20] if isinstance(data, list) else data.get("holders", [])[:20]:
+    for h in (items or [])[:20]:
         rows.append({k: h.get(k) for k in ["address", "balance", "label"] if h.get(k) is not None})
     return json.dumps(rows)
     
