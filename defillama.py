@@ -1,10 +1,11 @@
 from typing import Any
 import httpx
 import json
+import time
 from mcp.server.fastmcp import FastMCP
 
-# Initialize Defillama mcp sse server
-mcp = FastMCP("defillama-mcp", host="127.0.0.1", port=8080)
+# Initialize Defillama mcp server
+mcp = FastMCP("defillama-mcp", host="0.0.0.0", port=8080)
 
 # Constants
 DEFI_API_BASE = "https://api.llama.fi"
@@ -28,10 +29,10 @@ async def get_protocols() -> dict[Any, Any]:
 )
 async def get_protocol_tvl(protocol: str) -> dict[Any, Any]:
     """Get a defi protocol tvl from defillama
-    
+
     Args:
         protocol: protocol name
-        
+
     Example:
         - protocol="aave" - Returns TVL data for Aave protocol across different chains
         - protocol="uniswap" - Returns TVL data for Uniswap protocol across different chains
@@ -48,10 +49,10 @@ async def get_chain_tvl(chain: str) -> dict[Any, Any]:
 
     Args:
         chain: chain name
-        
+
     Example:
         - chain="ethereum" - Returns historical TVL data for Ethereum blockchain
-        - chain="bsc" - Returns historical TVL data for Binance Smart Chain
+        - chain="bsc" - Returns TVL data for Binance Smart Chain
     """
     url = f"{DEFI_API_BASE}/v2/historicalChainTvl/{chain}"
     data = await make_request(url)
@@ -62,7 +63,7 @@ async def get_chain_tvl(chain: str) -> dict[Any, Any]:
 )
 async def get_token_prices(token: str) -> dict[Any, Any]:
     """Get a token's price
-    
+
     Args:
         token: token name
     Example:
@@ -111,10 +112,10 @@ async def get_pools(protocol: str = "", chain: str = "", symbol: str = "", limit
     description="Get detailed information about a specific liquidity pool by its ID")
 async def get_pool_tvl(pool: str) -> dict[str, Any]:
     """Get a pool's tvl from defillama.
-    
+
     Args:
         pool: pool id
-        
+
     Example:
         - pool="747c1d2a-c668-4682-b9f9-296708a3dd90" - Returns detailed data for the specified pool
         - pool="2cbc5e8f-b7ef-4568-8e8e-1a7543af4e5f" - Returns detailed data for the specified pool
@@ -126,7 +127,7 @@ async def get_pool_tvl(pool: str) -> dict[str, Any]:
     return data[:30]
 
 
-async def make_request(url: str) -> dict[str, Any] | None:
+async def make_request(url: str) -> dict[Any, Any] | None:
     """Make a request to the API with proper error handling."""
     headers = {
         "User-Agent": USER_AGENT,
@@ -157,7 +158,7 @@ async def get_fees(protocol: str = "hyperliquid") -> str:
 
 @mcp.tool()
 async def get_fees_overview(limit: int = 20) -> str:
-    """Classement des protocoles par revenus (frais 24h/30j). limit = nombre de protocoles retournés."""
+    """Classement des protocoles par revenus (frais 24h/30j). limit = nombre de protocoles retournes."""
     data = await make_request("https://api.llama.fi/overview/fees?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true&dataType=totalfees")
     if data is None:
         data = await make_request("https://api.llama.fi/overview/fees?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true&dataType=totalfees")
@@ -233,6 +234,39 @@ async def get_holders(chain: str = "solana") -> str:
     for h in (items or [])[:20]:
         rows.append({k: h.get(k) for k in ["address", "balance", "label"] if h.get(k) is not None})
     return json.dumps(rows)
-    
+
+@mcp.tool()
+async def get_stablecoin_history(days: int = 365, chain: str = "") -> str:
+    """Historique de la supply totale de stablecoins en USD (endpoint stablecoincharts).
+    days = profondeur en jours (max 1095). chain optionnel (ex 'ethereum') : historique par chaine.
+    Donne de calibration des flux contre les transitions de regime."""
+    d = max(7, min(1095, int(days)))
+    url = f"https://stablecoins.llama.fi/stablecoincharts/{chain}" if chain else "https://stablecoins.llama.fi/stablecoincharts"
+    data = await make_request(url)
+    if data is None:
+        return json.dumps({"error": "stablecoincharts indisponible, reessayer plus tard"})
+    rows = []
+    for x in data[-d:]:
+        ts = x.get("date")
+        rows.append({"date": time.strftime("%Y-%m-%d", time.gmtime(ts)) if isinstance(ts, int) else ts,
+                     "totalCirculatingUSD": x.get("totalCirculatingUSD")})
+    return json.dumps(rows)
+
+@mcp.tool()
+async def get_global_tvl_history(days: int = 365) -> str:
+    """Historique de la TVL DeFi globale (api.llama.fi/charts). days = profondeur (max 1825).
+    Proxy macro on-chain pour la calibration des transitions de regime."""
+    d = max(7, min(1825, int(days)))
+    data = await make_request("https://api.llama.fi/charts")
+    if data is None:
+        return json.dumps({"error": "charts indisponible, reessayer plus tard"})
+    rows = []
+    for x in data[-d:]:
+        ts = x.get("date")
+        rows.append({"date": time.strftime("%Y-%m-%d", time.gmtime(ts)) if isinstance(ts, int) else ts,
+                     "tvl": x.get("tvl")})
+    return json.dumps(rows)
+
 if __name__ == "__main__":
-    mcp = FastMCP("DefiLlama", host="0.0.0.0", port=8080)
+    mcp.run(transport="streamable-http")
+
