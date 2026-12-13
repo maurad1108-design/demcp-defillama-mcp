@@ -1,4 +1,4 @@
-from typing import Any
+ffrom typing import Any
 import httpx
 import json
 import time
@@ -237,20 +237,49 @@ async def get_holders(chain: str = "solana") -> str:
 
 @mcp.tool()
 async def get_stablecoin_history(days: int = 365, chain: str = "") -> str:
-    """Historique de la supply totale de stablecoins en USD (endpoint stablecoincharts).
-    days = profondeur en jours (max 1095). chain optionnel (ex 'ethereum') : historique par chaine.
+    """Historique de la supply de stablecoins en USD (peggedUSD).
+    days = profondeur en jours (max 1095).
+    chain optionnel (ex 'ethereum') : serie de la chaine ; sans chain : somme des 12 principales chaines.
     Donne de calibration des flux contre les transitions de regime."""
     d = max(7, min(1095, int(days)))
-    url = f"https://stablecoins.llama.fi/stablecoincharts/{chain}" if chain else "https://stablecoins.llama.fi/stablecoincharts"
-    data = await make_request(url)
-    if data is None:
+
+    def _d(ts):
+        try:
+            return time.strftime("%Y-%m-%d", time.gmtime(int(ts)))
+        except Exception:
+            return ts
+
+    if chain:
+        data = await make_request(f"https://stablecoins.llama.fi/stablecoincharts/{chain}")
+        if data is None:
+            return json.dumps({"error": f"stablecoincharts indisponible pour {chain}, reessayer plus tard"})
+        rows = []
+        for x in data:
+            t = x.get("totalCirculatingUSD")
+            val = t.get("peggedUSD") if isinstance(t, dict) else t
+            rows.append({"date": _d(x.get("date")), "totalCirculatingUSD": val})
+        return json.dumps(rows[-d:])
+    chains = ["Ethereum", "BSC", "Tron", "Arbitrum", "Solana", "Avalanche",
+              "Polygon", "Base", "Optimism", "Fantom", "Sui", "Injective"]
+    totals = {}
+    ok_chains = []
+    for ch in chains:
+        data = await make_request(f"https://stablecoins.llama.fi/stablecoincharts/{ch}")
+        if data is None:
+            continue
+        ok_chains.append(ch)
+        for x in data:
+            t = x.get("totalCirculatingUSD")
+            val = t.get("peggedUSD") if isinstance(t, dict) else t
+            if val is None:
+                continue
+            k = _d(x.get("date"))
+            totals[k] = totals.get(k, 0.0) + float(val)
+    if not ok_chains:
         return json.dumps({"error": "stablecoincharts indisponible, reessayer plus tard"})
-    rows = []
-    for x in data[-d:]:
-        ts = x.get("date")
-        rows.append({"date": time.strftime("%Y-%m-%d", time.gmtime(ts)) if isinstance(ts, int) else ts,
-                     "totalCirculatingUSD": x.get("totalCirculatingUSD")})
-    return json.dumps(rows)
+    rows = [{"date": k, "totalCirculatingUSD": totals[k]} for k in sorted(totals)]
+    return json.dumps(rows[-d:])
+
 
 @mcp.tool()
 async def get_global_tvl_history(days: int = 365) -> str:
@@ -263,10 +292,12 @@ async def get_global_tvl_history(days: int = 365) -> str:
     rows = []
     for x in data[-d:]:
         ts = x.get("date")
-        rows.append({"date": time.strftime("%Y-%m-%d", time.gmtime(ts)) if isinstance(ts, int) else ts,
-                     "tvl": x.get("tvl")})
+        try:
+            dts = time.strftime("%Y-%m-%d", time.gmtime(int(ts)))
+        except Exception:
+            dts = ts
+        rows.append({"date": dts, "tvl": x.get("totalLiquidityUSD")})
     return json.dumps(rows)
 
 if __name__ == "__main__":
     mcp.run(transport="streamable-http")
-
